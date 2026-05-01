@@ -1,0 +1,24 @@
+# Guardian Bot — Python dependencies
+# Install with: pip install -r requirements.txt
+
+# ── Core Telegram library ──────────────────────────────────────────────────────
+python-telegram-bot==21.3        # Async bot framework with long polling
+
+# ── System monitoring ──────────────────────────────────────────────────────────
+psutil==5.9.8                    # CPU, RAM, Disk, Boot time
+
+# ── Network requests ───────────────────────────────────────────────────────────
+requests==2.32.3                 # HTTP requests (public IP, etc.)
+
+# ── Screen capture ─────────────────────────────────────────────────────────────
+pyautogui>=0.9.53                # Cross-platform screenshot (pip picks latest working wheel)
+Pillow>=9.5.0                    # Required by pyautogui for image saving
+
+# ── Webcam capture (optional) ──────────────────────────────────────────────────
+# Uncomment the line below if you want /camera to work:
+# opencv-python==4.9.0.80
+
+# ── Notes ─────────────────────────────────────────────────────────────────────
+# - On Linux, pyautogui may need: sudo apt install scrot python3-tk python3-dev
+# - On macOS, grant Terminal/Python screen recording permission in System Prefs
+# - On Windows, no extra setup needed

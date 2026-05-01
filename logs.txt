@@ -1,0 +1,49 @@
+2026-05-01 16:37:14 [CRITICAL] root: Config error: Required environment variable 'BOT_TOKEN' is not set. Please export it before running the bot.
+2026-05-01 16:37:31 [INFO] root: Starting Guardian Bot (admin_id=8436397869)…
+2026-05-01 16:38:26 [INFO] root: Starting Guardian Bot (admin_id=8436397869)…
+2026-05-01 16:38:27 [INFO] root: UsageLogger started (every 5 min).
+2026-05-01 16:38:27 [INFO] modules.security: IP change monitor started (interval=300s).
+2026-05-01 16:38:27 [INFO] root: IPChangeMonitor started (every 300s).
+2026-05-01 16:38:27 [INFO] root: Bot is polling. Press Ctrl+C to stop.
+[2026-05-01 16:38:27] Guardian Bot started.
+2026-05-01 16:38:35 [INFO] root: Starting Guardian Bot (admin_id=8436397869)…
+2026-05-01 16:38:36 [INFO] root: UsageLogger started (every 5 min).
+2026-05-01 16:38:36 [INFO] modules.security: IP change monitor started (interval=300s).
+2026-05-01 16:38:36 [INFO] root: IPChangeMonitor started (every 300s).
+2026-05-01 16:38:36 [INFO] root: Bot is polling. Press Ctrl+C to stop.
+[2026-05-01 16:38:36] Guardian Bot started.
+2026-05-01 16:38:36 [ERROR] modules.security: IP monitor fetch error: HTTPSConnectionPool(host='api.ipify.org', port=443): Max retries exceeded with url: /?format=json (Caused by NewConnectionError("HTTPSConnection(host='api.ipify.org', port=443): Failed to establish a new connection: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions"))
+2026-05-01 16:38:45 [INFO] root: Starting Guardian Bot (admin_id=8436397869)…
+2026-05-01 16:38:46 [INFO] root: UsageLogger started (every 5 min).
+2026-05-01 16:38:46 [INFO] modules.security: IP change monitor started (interval=300s).
+2026-05-01 16:38:46 [INFO] root: IPChangeMonitor started (every 300s).
+2026-05-01 16:38:46 [INFO] root: Bot is polling. Press Ctrl+C to stop.
+[2026-05-01 16:38:46] Guardian Bot started.
+2026-05-01 16:38:47 [INFO] modules.security: IP monitor initialized: 106.200.1.237
+2026-05-01 16:38:47 [INFO] UsageLogger: USAGE | CPU=41.5% | RAM=57.3% (9355MB used) | Disk=66.9%
+[2026-05-01 16:38:47] USAGE | CPU=41.5% | RAM=57.3% (9355MB used) | Disk=66.9%
+2026-05-01 16:38:47 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/getMe "HTTP/1.1 200 OK"
+2026-05-01 16:38:48 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/deleteWebhook "HTTP/1.1 200 OK"
+2026-05-01 16:38:48 [INFO] telegram.ext.Application: Application started
+2026-05-01 16:38:58 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/getUpdates "HTTP/1.1 200 OK"
+2026-05-01 16:39:09 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/getUpdates "HTTP/1.1 200 OK"
+2026-05-01 16:39:19 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/getUpdates "HTTP/1.1 200 OK"
+2026-05-01 16:39:29 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/getUpdates "HTTP/1.1 200 OK"
+2026-05-01 16:39:39 [INFO] httpx: HTTP Request: POST https://api.telegram.org/bot<redacted>/getUpdates "HTTP/1.1 200 OK"
+
+2026-05-01 16:40:52 [INFO] root: Starting Guardian Bot (admin_id=8436397869)…
+2026-05-01 16:40:53 [INFO] root: UsageLogger started (every 5 min).
+2026-05-01 16:40:53 [INFO] modules.security: IP change monitor started (interval=300s).
+2026-05-01 16:40:53 [INFO] root: IPChangeMonitor started (every 300s).
+2026-05-01 16:40:53 [INFO] root: Bot is polling. Press Ctrl+C to stop.
+[2026-05-01 16:40:53] Guardian Bot started.
+2026-05-01 16:40:53 [INFO] modules.security: IP monitor initialized: 106.200.1.237
+2026-05-01 16:40:54 [INFO] telegram.ext.Application: Application started
+2026-05-01 16:40:54 [INFO] UsageLogger: USAGE | CPU=35.7% | RAM=58.4% (9538MB used) | Disk=66.9%
+[2026-05-01 16:40:54] USAGE | CPU=35.7% | RAM=58.4% (9538MB used) | Disk=66.9%
+[2026-05-01 16:41:32] Bot started / /start called by ADMIN (8436397869)
+[2026-05-01 16:42:29] Test alert sent.
+[2026-05-01 16:42:36] PANIC command triggered.
+[2026-05-01 16:43:01] PANIC command triggered.
+2026-05-01 16:45:55 [INFO] UsageLogger: USAGE | CPU=77.3% | RAM=63.0% (10287MB used) | Disk=67.3%
+[2026-05-01 16:45:55] USAGE | CPU=77.3% | RAM=63.0% (10287MB used) | Disk=67.3%
