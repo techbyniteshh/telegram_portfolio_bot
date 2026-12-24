@@ -1,413 +1,723 @@
-"""
-main.py
-=======
-Guardian Bot — Personal System Monitor & Automation Bot
-========================================================
-Entry point. Loads config, registers handlers, starts polling.
-
-Environment variables required:
-  BOT_TOKEN   — Your Telegram bot token (from @BotFather)
-  ADMIN_ID    — Your Telegram numeric user ID (from @userinfobot)
-
-Optional:
-  LOG_INTERVAL_MINUTES — How often to log system usage (default: 5)
-  IP_CHECK_INTERVAL_SECONDS — How often to check public IP (default: 300)
-"""
-
-import asyncio
-import logging
 import os
-import sys
+import telebot
+import data_managment
+import msg_library
+from dotenv import load_dotenv
+from telebot.types import ReplyKeyboardMarkup
+from telebot.apihelper import ApiTelegramException
+from telebot.types import InlineKeyboardButton,InlineKeyboardMarkup
 
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    CallbackQueryHandler,
-    ContextTypes,
+load_dotenv()
+
+admin_id = int(os.getenv("ADMIN_ID", 0))
+bot = telebot.TeleBot(token=os.getenv("TELEGRAM_BOT_TOKEN"))
+
+print("Bot started successfully..!")
+
+def get_btn(text, callback_data, style):
+    return InlineKeyboardButton(text=text, callback_data=callback_data, style=style)
+
+# BACK KEYBOARD
+
+back_keyboard = InlineKeyboardMarkup(row_width=2)
+back_keyboard.add(
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary")
 )
 
-# ── Local modules ────────────────────────────────────────────────────────────
-from modules.utils    import setup_logging, load_env_file, env_required, append_log, UsageLogger, timestamp
-from modules.security import admin_only, RateLimiter, IPChangeMonitor
-from modules import system_info as sysinfo
-from modules import network     as net
+# MENU KEYBOARD
 
-# ─── Configuration ───────────────────────────────────────────────────────────
+menu_keyboard = InlineKeyboardMarkup(row_width=1)
+menu_keyboard.add(
+    get_btn("Menu", "menu_callback", "primary")
+)
 
-logger = setup_logging(logging.INFO)
-load_env_file()
+# MENU LIST KEYBOARD
 
-try:
-    BOT_TOKEN = env_required("BOT_TOKEN")
-    ADMIN_ID  = int(env_required("ADMIN_ID"))
-except (RuntimeError, ValueError) as e:
-    logger.critical("Config error: %s", e)
-    sys.exit(1)
+menu_list_keyboard = InlineKeyboardMarkup(row_width=1)
+menu_list_keyboard.add(
+    get_btn("General Button", "general_callback", "danger"),
+    get_btn("Developer Zone", "developer_zone_callback", "success"),
+    get_btn("Cyber Security", "cybersecurity_callback", "danger"), 
+    get_btn("AI and automation", "ai_automation_callback", "success"), 
+    get_btn("Learning Resources", "learning_resources_callback", "danger"), 
+    get_btn("Developer Utility", "developer_utility_callback", "success"),
+    get_btn("Community", "community_callback", "danger"),
+    get_btn("Support", "support_callback", "success"),
+    get_btn("Home", "home_callback", "primary")
+)
 
-LOG_INTERVAL     = int(os.getenv("LOG_INTERVAL_MINUTES", "5"))
-IP_CHECK_INTERVAL = int(os.getenv("IP_CHECK_INTERVAL_SECONDS", "300"))
+# GENERAL KEYBOARD
 
-# ─── Shared instances ─────────────────────────────────────────────────────────
+general_keyboard = InlineKeyboardMarkup(row_width=1)
+general_keyboard.add(
+    get_btn("Menu", "menu_callback", "success"), 
+    get_btn("Help", "help_callback", "danger"), 
+    get_btn("About", "about_callback", "success"),
+    get_btn("Home", "home_callback", "primary")
+)
 
-rate_limiter = RateLimiter(max_calls=8, period=30.0)
+# DEVELOPER ZONE KEYBOARD
 
-# Stores shutdown confirmation state per user
-shutdown_pending: dict[int, bool] = {}
+developer_zone_keyboard = InlineKeyboardMarkup(row_width=1)
+developer_zone_keyboard.add(
+    get_btn("Languages", "language_callback", "success"),
+    get_btn("Roadmaps", "roadmap_callback", "danger"),
+    get_btn("Snippets", "snippets_callback", "success"),
+    get_btn("Projects", "project_callback", "danger"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),
+)
 
-# PTB 21.3 misses this private slot under Python 3.14.
-class GuardianApplication(Application):
-    __slots__ = ("_Application__stop_running_marker",)
+# CYBERSECURITY KEYBOARD
 
+cyber_security_keyboard = InlineKeyboardMarkup(row_width=1)
+cyber_security_keyboard.add(
+    get_btn("CyberSecurity", "cyber_security_callback", "success"),
+    get_btn("Ethical Hacking", "ethicalHacking_callback", "danger"),
+    get_btn("Security Tools", "security_tools_callback", "success"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),
+    get_btn("CTF", "ctf_callback", "danger"),
+)
 
-telegram_loop: asyncio.AbstractEventLoop | None = None
+# AI and AUTOMATION KEYBOARD
 
+ai_and_automation_keyboard = InlineKeyboardMarkup(row_width=1)
+ai_and_automation_keyboard.add(
+    get_btn("AI", "ai_callback", "success"),
+    get_btn("AI Tools", "aitools_callback", "danger"),
+    get_btn("Prompts", "prompts_callback", "success"),
+    get_btn("Automation", "automation_callback", "danger"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),                
+)
 
-async def remember_telegram_loop(app: Application) -> None:
-    """Store PTB's running event loop for callbacks from background threads."""
-    global telegram_loop
-    telegram_loop = asyncio.get_running_loop()
+# 📚 LEARNING RESOURCES KEYBOARD
 
-
-# ─── Command Handlers ─────────────────────────────────────────────────────────
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /start — Welcome message listing all available commands.
-    """
-    name = update.effective_user.first_name or "Admin"
-    text = (
-        f"👋 Welcome back, *{name}*!\n\n"
-        "🛡️ *Guardian Bot* — Your personal system sentinel.\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━\n"
-        "📊 *Monitoring*\n"
-        "  /status — CPU, RAM, Disk, Uptime\n"
-        "  /uptime — System uptime\n"
-        "  /ip     — Public & local IP\n"
-        "  /network — LAN devices (ARP)\n\n"
-        "📸 *Capture*\n"
-        "  /screenshot — Grab current screen\n"
-        "  /camera     — Webcam snapshot\n\n"
-        "⚙️ *Control*\n"
-        "  /lock     — Lock the workstation\n"
-        "  /shutdown — Shutdown system (2-step)\n\n"
-        "🚨 *Alerts*\n"
-        "  /alert\\_test — Send a test alert\n"
-        "  /panic       — Screenshot + IP + Lock\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━\n"
-        "✅ All commands are admin-only & rate-limited."
-    )
-    await update.message.reply_text(text, parse_mode="Markdown")
-    append_log(f"Bot started / /start called by ADMIN ({ADMIN_ID})")
+learning_resources_keyboard = InlineKeyboardMarkup(row_width=1)
+learning_resources_keyboard.add(
+    get_btn("Resources", "resources_callback", "success"),
+    get_btn("Courses", "courses_callback", "danger"),
+    get_btn("Ebooks", "ebooks_callback", "success"),
+    get_btn("Cheatsheets", "cheatsheets_callback", "danger"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),
+)
 
 
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /status — Shows full system metrics.
-    """
-    await update.message.reply_text("⏳ Gathering system stats…")
+# 🛠️ DEV UTILITIES KEYBOARD
+
+dev_utilities_keyboard = InlineKeyboardMarkup(row_width=1)
+dev_utilities_keyboard.add(
+    get_btn("JSON", "json_callback", "success"),
+    get_btn("Base64", "base64_callback", "danger"),
+    get_btn("UUID", "uuid_callback", "success"),
+    get_btn("Timestamp", "timestamp_callback", "danger"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),
+)
+
+
+# 🌐 COMMUNITY KEYBOARD
+
+community_keyboard = InlineKeyboardMarkup(row_width=1)
+community_keyboard.add(
+    get_btn("Community", "community_callback", "success"),
+    get_btn("Updates", "updates_callback", "danger"),
+    get_btn("Events", "events_callback", "success"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),
+)
+
+
+# 👨‍💻 SUPPORT KEYBOARD
+
+support_keyboard = InlineKeyboardMarkup(row_width=1)
+support_keyboard.add(
+    get_btn("Developer", "developer_callback", "success"),
+    get_btn("Contact", "contact_callback", "danger"),
+    get_btn("Feedback", "feedback_callback", "success"),
+    get_btn("Home", "home_callback", "primary"),
+    get_btn("Menu", "menu_callback", "primary"),
+)
+
+
+
+CHANNEL_ID = "-1003952932528" 
+
+def is_user_in_channel(user_id):
     try:
-        msg = sysinfo.format_status_message()
-        await update.message.reply_text(msg, parse_mode="Markdown")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Error: {e}")
+        member = bot.get_chat_member(CHANNEL_ID, user_id)
+        # Valid statuses for users currently in the channel
+        return member.status in ["creator", "administrator", "member", "restricted"]
+    except ApiTelegramException:
+        # Raised when the user has never joined or the bot lacks admin rights
+        return False
 
 
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_ip(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /ip — Show public + local IP.
-    """
-    await update.message.reply_text("⏳ Fetching IPs…")
-    try:
-        msg = net.format_ip_message()
-        await update.message.reply_text(msg, parse_mode="Markdown")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Error: {e}")
+    
+@bot.message_handler(commands=['start', 'help', 'menu', 'about'])
+def begin_bot(message):
+    text = message.text.split('@')[0]  # Strips @BotUsername if used in a group
+    if is_user_in_channel(message.from_user.id):
+        bot.reply_to(message, "Welcome! You are subscribed to the channel.")
+    
+        if text == '/start':
+        
+            print(message.chat.id)
+            bot.send_message(
+                message.chat.id,
+                msg_library.wlcm_msg,
+                parse_mode='html',
+                message_effect_id='5159385139981059251',
+                reply_markup=menu_keyboard
+            )
+        elif text == '/help':
+            bot.send_message(
+                message.chat.id,
+                msg_library.help_msg,
+                parse_mode='html',
+                message_effect_id='5159385139981059251'
+            )
 
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_network(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /network — Show LAN devices from ARP cache.
-    """
-    await update.message.reply_text("⏳ Scanning ARP table…")
-    try:
-        msg = net.format_network_message()
-        await update.message.reply_text(msg, parse_mode="Markdown")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Error: {e}")
-
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_uptime(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /uptime — Show system uptime.
-    """
-    uptime = sysinfo.get_uptime()
-    await update.message.reply_text(
-        f"⏱️ *System Uptime:* `{uptime}`", parse_mode="Markdown"
-    )
-
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /screenshot — Capture the screen and send as a photo.
-    """
-    await update.message.reply_text("📸 Capturing screen…")
-    path = sysinfo.take_screenshot()
-    if path:
-        try:
-            with open(path, "rb") as f:
-                await update.message.reply_photo(
-                    photo=f,
-                    caption=f"🖥️ Screenshot — {timestamp()}"
-                )
-        except Exception as e:
-            await update.message.reply_text(f"❌ Could not send image: {e}")
     else:
-        await update.message.reply_text(
-            "❌ Screenshot failed. Make sure `pyautogui` is installed "
-            "and a display is available."
-        )
+        bot.send_message(message.chat.id, "You are still not joined our channel, please join our channel @tech_by_niteshh0")    
 
 
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_camera(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /camera — Capture a frame from the default webcam.
-    """
-    await update.message.reply_text("📷 Accessing webcam…")
-    path = sysinfo.capture_webcam()
-    if path:
+# Callbacks handling in telegram Bot
+
+@bot.callback_query_handler(func=lambda call: True)
+def check_callback(call):
+    if call.data == "menu_callback":
+        bot.answer_callback_query(call.id)  # Stops the button loading spinner
         try:
-            with open(path, "rb") as f:
-                await update.message.reply_photo(
-                    photo=f,
-                    caption=f"📷 Webcam — {timestamp()}"
-                )
-        except Exception as e:
-            await update.message.reply_text(f"❌ Could not send image: {e}")
-    else:
-        await update.message.reply_text(
-            "❌ Webcam capture failed. Make sure `opencv-python` is installed "
-            "and a camera is connected."
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,           # ✅ Use chat.id, not call.id
+            msg_library.menu_text,
+            reply_markup=menu_list_keyboard,
+            parse_mode='html'
         )
 
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_lock(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /lock — Lock the workstation.
-    """
-    success, message = sysinfo.lock_system()
-    await update.message.reply_text(message)
-    append_log(f"Lock command executed. Success={success}")
-
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_shutdown(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /shutdown — First call asks for confirmation via inline buttons.
-    """
-    keyboard = [
-        [
-            InlineKeyboardButton("✅ Yes, shutdown", callback_data="shutdown_confirm"),
-            InlineKeyboardButton("❌ Cancel",        callback_data="shutdown_cancel"),
-        ]
-    ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    await update.message.reply_text(
-        "⚠️ *Are you sure you want to shut down this machine?*\n\n"
-        "This action cannot be undone remotely.",
-        parse_mode="Markdown",
-        reply_markup=reply_markup,
-    )
-
-
-async def callback_shutdown(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Handles inline button press for /shutdown confirmation.
-    """
-    query = update.callback_query
-    await query.answer()
-
-    # Double-check admin
-    if query.from_user.id != ADMIN_ID:
-        await query.edit_message_text("⛔ Unauthorized.")
-        return
-
-    if query.data == "shutdown_confirm":
-        await query.edit_message_text("⚙️ Initiating shutdown…")
-        success, message = sysinfo.shutdown_system()
-        await context.bot.send_message(chat_id=ADMIN_ID, text=message)
-        append_log(f"Shutdown command executed. Success={success}")
-    elif query.data == "shutdown_cancel":
-        await query.edit_message_text("✅ Shutdown cancelled.")
-
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_alert_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /alert_test — Sends a test alert to confirm notifications are working.
-    """
-    msg = (
-        "🔔 *Test Alert*\n\n"
-        f"✅ Alert system is working correctly.\n"
-        f"🕐 Time: `{timestamp()}`\n"
-        f"🌐 Public IP: `{net.get_public_ip()}`"
-    )
-    await update.message.reply_text(msg, parse_mode="Markdown")
-    append_log("Test alert sent.")
-
-
-@admin_only(ADMIN_ID)
-@rate_limiter.rate_limited()
-async def cmd_panic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    /panic — Emergency response: screenshot + IP report + lock system.
-    Executes all three steps in sequence.
-    """
-    await update.message.reply_text("🚨 *PANIC MODE ACTIVATED*", parse_mode="Markdown")
-    append_log("PANIC command triggered.")
-
-    # Step 1: Screenshot
-    await update.message.reply_text("📸 Step 1/3: Taking screenshot…")
-    path = sysinfo.take_screenshot()
-    if path:
+    elif call.data == "general_callback":
+        bot.answer_callback_query(call.id)
         try:
-            with open(path, "rb") as f:
-                await update.message.reply_photo(photo=f, caption="📸 Panic screenshot")
-        except Exception as e:
-            await update.message.reply_text(f"Screenshot error: {e}")
-    else:
-        await update.message.reply_text("⚠️ Screenshot unavailable.")
-
-    # Step 2: IP info
-    await update.message.reply_text("🌐 Step 2/3: Fetching IP…")
-    ip_msg = net.format_ip_message()
-    await update.message.reply_text(ip_msg, parse_mode="Markdown")
-
-    # Step 3: Lock
-    await update.message.reply_text("🔒 Step 3/3: Locking system…")
-    success, lock_msg = sysinfo.lock_system()
-    await update.message.reply_text(lock_msg)
-
-    await update.message.reply_text(
-        "✅ Panic sequence complete.\n"
-        "Screenshot captured, IP logged, system locked."
-    )
-
-
-# ─── Background IP Monitor Callback ──────────────────────────────────────────
-
-def build_ip_change_callback(app: Application):
-    """
-    Returns a function that, when called by IPChangeMonitor,
-    schedules an async Telegram message via the app's event loop.
-    """
-    def on_ip_change(old_ip: str, new_ip: str):
-        text = (
-            "🚨 *PUBLIC IP CHANGED!*\n\n"
-            f"🔴 Old IP: `{old_ip}`\n"
-            f"🟢 New IP: `{new_ip}`\n"
-            f"🕐 Time:   `{timestamp()}`"
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.general_cmd,
+            reply_markup=general_keyboard,
+            parse_mode='html'
         )
-        append_log(f"IP change detected: {old_ip} → {new_ip}")
-        if telegram_loop is None:
-            logger.warning("IP changed before Telegram event loop was ready.")
-            return
 
-        # Thread-safe: schedule the coroutine on PTB's event loop.
-        asyncio.run_coroutine_threadsafe(
-            app.bot.send_message(
-                chat_id=ADMIN_ID,
-                text=text,
-                parse_mode="Markdown"
-            ),
-            telegram_loop
+    elif call.data == "developer_zone_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.developer_zone_cmd,
+            reply_markup=developer_zone_keyboard,
+            parse_mode='html'
         )
-    return on_ip_change
+
+    elif call.data == "cybersecurity_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.cybersecurity_cmd,
+            reply_markup=cyber_security_keyboard,
+            parse_mode='html'
+        )
+
+    elif call.data == "ai_automation_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.ai_automation_cmd,
+            reply_markup=ai_and_automation_keyboard,
+            parse_mode='html'
+        )
+
+    elif call.data == "learning_resources_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.learning_resources_cmd,
+            reply_markup=learning_resources_keyboard,
+            parse_mode='html'
+        )
+
+    elif call.data == "developer_utility_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.developer_utility_cmd,
+            reply_markup=dev_utilities_keyboard,
+            parse_mode='html'
+        )
+
+    elif call.data == "community_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.community_cmd,
+            reply_markup=community_keyboard,
+            parse_mode='html',
+            
+        )
+
+    elif call.data == "support_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.support_cmd,
+            reply_markup=support_keyboard,
+            parse_mode='html',
+        )
+        # ==========================================
+    # 👨‍💻 SUPPORT CALLBACKS
+    # ==========================================
+
+    elif call.data == "developer_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.developer_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "contact_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.contact_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "feedback_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.feedback_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    # ==========================================
+    # 🌐 COMMUNITY CALLBACKS
+    # ==========================================
+
+    elif call.data == "community_info_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.community_info_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "updates_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.updates_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "events_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.events_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    # ==========================================
+    # 🛠️ DEVELOPER UTILITIES CALLBACKS
+    # ==========================================
+
+    elif call.data == "json_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.json_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "base64_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.base64_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "uuid_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.uuid_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "timestamp_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.timestamp_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    # ==========================================
+    # 📚 LEARNING RESOURCES CALLBACKS
+    # ==========================================
+
+    elif call.data == "resources_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.resources_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "courses_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.courses_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "ebooks_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.ebooks_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "cheatsheets_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.cheatsheets_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    # ==========================================
+    # 🤖 AI & AUTOMATION CALLBACKS
+    # ==========================================
+
+    elif call.data == "ai_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.ai_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "aitools_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.aitools_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "prompts_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.prompts_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "automation_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.automation_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    # ==========================================
+    # 🛡️ CYBERSECURITY CALLBACKS
+    # ==========================================
+
+    elif call.data == "cyber_security_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.cybersecurity_info_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "ethicalHacking_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.ethicalhacking_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "security_tools_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.securitytools_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "ctf_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.ctf_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+        # ==========================================
+    # 💻 DEVELOPER ZONE CALLBACKS
+    # ==========================================
+
+    elif call.data == "language_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.language_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "roadmap_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.roadmap_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "snippets_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.snippets_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "project_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.project_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    # ==========================================
+    # 🏠 GENERAL CALLBACKS
+    # ==========================================
+
+    elif call.data == "help_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.help_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+
+    elif call.data == "about_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.about_cmd,
+            parse_mode="HTML",
+            reply_markup=back_keyboard
+        )
+    elif call.data == "home_callback":
+        bot.answer_callback_query(call.id)
+        try:
+            bot.delete_message(call.message.chat.id, call.message.message_id)
+        except Exception:
+            pass
+        bot.send_message(
+            call.message.chat.id,
+            msg_library.wlcm_msg,
+            parse_mode='html',
+            message_effect_id='5104841245755180586',
+            reply_markup=menu_keyboard
+        )
 
 
-# ─── Application Bootstrap ────────────────────────────────────────────────────
+# @bot.message_handler(func=lambda message:True)
+# def process_button_commands(message):
+#     if message.text == "/cybersecurity":
+        
 
-def main():
-    """Build and run the Telegram bot application."""
-
-    logger.info("Starting Guardian Bot (admin_id=%d)…", ADMIN_ID)
-
-    try:
-        asyncio.get_event_loop()
-    except RuntimeError:
-        asyncio.set_event_loop(asyncio.new_event_loop())
-
-    # ── Build the PTB Application ──────────────────────────────────────────
-    app = (
-        Application.builder()
-        .token(BOT_TOKEN)
-        .application_class(GuardianApplication)
-        .post_init(remember_telegram_loop)
-        .build()
-    )
-
-    # ── Register Command Handlers ──────────────────────────────────────────
-    app.add_handler(CommandHandler("start",       cmd_start))
-    app.add_handler(CommandHandler("status",      cmd_status))
-    app.add_handler(CommandHandler("ip",          cmd_ip))
-    app.add_handler(CommandHandler("network",     cmd_network))
-    app.add_handler(CommandHandler("uptime",      cmd_uptime))
-    app.add_handler(CommandHandler("screenshot",  cmd_screenshot))
-    app.add_handler(CommandHandler("camera",      cmd_camera))
-    app.add_handler(CommandHandler("lock",        cmd_lock))
-    app.add_handler(CommandHandler("shutdown",    cmd_shutdown))
-    app.add_handler(CommandHandler("alert_test",  cmd_alert_test))
-    app.add_handler(CommandHandler("panic",       cmd_panic))
-
-    # ── Register Callback Handler (inline buttons) ─────────────────────────
-    app.add_handler(CallbackQueryHandler(callback_shutdown, pattern="^shutdown_"))
-
-    # ── Start Background Services ──────────────────────────────────────────
-
-    # 1. System usage logger (writes to logs.txt)
-    usage_logger = UsageLogger(interval_minutes=LOG_INTERVAL)
-    usage_logger.start()
-    logger.info("UsageLogger started (every %d min).", LOG_INTERVAL)
-
-    # 2. IP change monitor
-    ip_monitor = IPChangeMonitor(interval=IP_CHECK_INTERVAL)
-    ip_monitor.set_callback(build_ip_change_callback(app))
-    ip_monitor.start()
-    logger.info("IPChangeMonitor started (every %ds).", IP_CHECK_INTERVAL)
-
-    # ── Run the bot (long polling) ─────────────────────────────────────────
-    logger.info("Bot is polling. Press Ctrl+C to stop.")
-    append_log("Guardian Bot started.")
-
-    app.run_polling(
-        allowed_updates=Update.ALL_TYPES,
-        drop_pending_updates=True,   # ignore messages sent while bot was offline
-    )
-
-    # ── Cleanup on exit ────────────────────────────────────────────────────
-    usage_logger.stop()
-    ip_monitor.stop()
-    append_log("Guardian Bot stopped.")
-    logger.info("Bot shut down cleanly.")
-
-
-if __name__ == "__main__":
-    main()
+bot.infinity_polling()

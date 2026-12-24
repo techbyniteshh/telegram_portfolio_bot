@@ -1,0 +1,29 @@
+Telegram Bot Initialisation
+
+message handler's
+
+What thing's can we get from the user's to work form recommendation.
+
+
+CHAT INFO
+id = message.chat.id
+type = message.chat.type
+title = message.chat.title
+
+MESSAGE CONTENT
+content = message.text
+caption = message.caption
+msg ID = message.message_id
+msg data = message.date
+
+Media & Attachment
+
+document = message.document
+photo = message.photo
+voice = message.voice
+video = message.video
+sticker = message.sticker
+
+
+Live Location / IP address = request_location = True
+phone Number = request_contact
